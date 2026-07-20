@@ -9,6 +9,9 @@
   <!-- Google Fonts & FontAwesome Icons -->
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+  <!-- jsPDF untuk export PDF -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.5.28/jspdf.plugin.autotable.min.js"></script>
   <style>
     body {
       font-family: 'Plus Jakarta Sans', sans-serif;
@@ -43,10 +46,16 @@
           <p class="text-xs text-slate-400">Database Penggunaan DTF</p>
         </div>
       </div>
-      <button onclick="openModal()" class="flex items-center space-x-2 bg-indigo-600 hover:bg-indigo-500 text-white font-medium px-4 py-2 rounded-xl transition duration-200 text-sm shadow-lg shadow-indigo-600/20">
-        <i class="fa-solid fa-plus text-xs"></i>
-        <span>Tambah Record</span>
-      </button>
+      <div class="flex items-center space-x-3">
+        <button onclick="exportToPDF()" class="flex items-center space-x-2 bg-rose-600 hover:bg-rose-500 text-white font-medium px-4 py-2 rounded-xl transition duration-200 text-sm shadow-lg shadow-rose-600/20">
+          <i class="fa-solid fa-file-pdf text-xs"></i>
+          <span>Export PDF</span>
+        </button>
+        <button onclick="openModal()" class="flex items-center space-x-2 bg-indigo-600 hover:bg-indigo-500 text-white font-medium px-4 py-2 rounded-xl transition duration-200 text-sm shadow-lg shadow-indigo-600/20">
+          <i class="fa-solid fa-plus text-xs"></i>
+          <span>Tambah Record</span>
+        </button>
+      </div>
     </div>
   </header>
 
@@ -84,12 +93,33 @@
           <h2 class="font-semibold text-lg text-white">Log Penggunaan</h2>
           <p class="text-xs text-slate-400 mt-1">Seluruh data yang tersinkronisasi langsung dengan Google Sheets</p>
         </div>
-        <!-- Search bar -->
-        <div class="relative w-full sm:w-72">
-          <span class="absolute inset-y-0 left-0 flex items-center pl-3 text-slate-500">
-            <i class="fa-solid fa-magnifying-glass text-xs"></i>
-          </span>
-          <input type="text" id="searchInput" oninput="renderTable()" placeholder="Cari nama, orderan..." class="w-full bg-[#0b0f19] text-slate-200 placeholder-slate-500 pl-9 pr-4 py-2 rounded-xl text-sm border border-slate-800 focus:outline-none focus:border-indigo-500 transition-colors">
+        
+        <!-- Filter & Search Section -->
+        <div class="flex flex-col sm:flex-row items-center gap-3 w-full sm:w-auto">
+          <!-- Filter Bulan -->
+          <select id="monthFilter" onchange="renderTable()" class="w-full sm:w-44 bg-[#0b0f19] text-slate-200 px-3 py-2 rounded-xl text-sm border border-slate-800 focus:outline-none focus:border-indigo-500 transition-colors">
+            <option value="">Semua Bulan</option>
+            <option value="01">Januari</option>
+            <option value="02">Februari</option>
+            <option value="03">Maret</option>
+            <option value="04">April</option>
+            <option value="05">Mei</option>
+            <option value="06">Juni</option>
+            <option value="07">Juli</option>
+            <option value="08">Agustus</option>
+            <option value="09">September</option>
+            <option value="10">Oktober</option>
+            <option value="11">November</option>
+            <option value="12">Desember</option>
+          </select>
+
+          <!-- Search bar -->
+          <div class="relative w-full sm:w-64">
+            <span class="absolute inset-y-0 left-0 flex items-center pl-3 text-slate-500">
+              <i class="fa-solid fa-magnifying-glass text-xs"></i>
+            </span>
+            <input type="text" id="searchInput" oninput="renderTable()" placeholder="Cari nama, orderan..." class="w-full bg-[#0b0f19] text-slate-200 placeholder-slate-500 pl-9 pr-4 py-2 rounded-xl text-sm border border-slate-800 focus:outline-none focus:border-indigo-500 transition-colors">
+          </div>
         </div>
       </div>
 
@@ -195,7 +225,7 @@
         hour: '2-digit',
         minute: '2-digit',
         hour12: false
-      }).replace(/\./g, ':'); // Mengubah titik pemisah jam menjadi titik dua (:)
+      }).replace(/\./g, ':');
     }
 
     async function fetchData() {
@@ -203,6 +233,10 @@
       try {
         const response = await fetch(API_URL);
         dbData = await response.json();
+        
+        // Urutkan data secara otomatis berdasarkan tanggal terbaru ke terlama
+        dbData.sort((a, b) => new Date(b.date_time) - new Date(a.date_time));
+
         renderTable();
         updateStats();
       } catch (error) {
@@ -218,15 +252,31 @@
       }
     }
 
-    function renderTable() {
+    // Fungsi untuk mendapatkan data yang sudah difilter (untuk tabel dan export PDF)
+    function getFilteredData() {
       const search = document.getElementById('searchInput').value.toLowerCase();
+      const selectedMonth = document.getElementById('monthFilter').value;
+
+      return dbData.filter(item => {
+        const matchesSearch = 
+          (item.product_name && item.product_name.toLowerCase().includes(search)) ||
+          (item.orderan_from && item.orderan_from.toLowerCase().includes(search)) ||
+          (item.jenis_product && item.jenis_product.toLowerCase().includes(search));
+
+        let matchesMonth = true;
+        if (selectedMonth && item.date_time) {
+          const itemDate = new Date(item.date_time);
+          const itemMonth = String(itemDate.getMonth() + 1).padStart(2, '0');
+          matchesMonth = (itemMonth === selectedMonth);
+        }
+
+        return matchesSearch && matchesMonth;
+      });
+    }
+
+    function renderTable() {
       const tbody = document.getElementById('tableBody');
-      
-      const filtered = dbData.filter(item => 
-        (item.product_name && item.product_name.toLowerCase().includes(search)) ||
-        (item.orderan_from && item.orderan_from.toLowerCase().includes(search)) ||
-        (item.jenis_product && item.jenis_product.toLowerCase().includes(search))
-      );
+      const filtered = getFilteredData();
 
       if (filtered.length === 0) {
         tbody.innerHTML = `
@@ -375,7 +425,55 @@
       `;
     }
 
-    // Langsung jalankan fungsi fetchData untuk memuat data
+    // Fitur Export PDF Menggunakan jsPDF
+    function exportToPDF() {
+      const { jsPDF } = window.jspdf;
+      const doc = new jsPDF();
+
+      const dataToExport = getFilteredData();
+      const selectedMonthSelect = document.getElementById('monthFilter');
+      const monthText = selectedMonthSelect.options[selectedMonthSelect.selectedIndex].text;
+
+      if (dataToExport.length === 0) {
+        alert("Tidak ada data untuk diexport pada pilihan ini.");
+        return;
+      }
+
+      // Judul Laporan
+      doc.setFontSize(16);
+      doc.text("Laporan Penggunaan DTF Portal", 14, 20);
+      
+      doc.setFontSize(10);
+      doc.setTextColor(100);
+      doc.text(`Filter Periode: ${monthText}`, 14, 26);
+      doc.text(`Tanggal Cetak: ${new Date().toLocaleDateString('id-ID')}`, 14, 32);
+
+      // Siapkan baris data untuk tabel PDF
+      const tableRows = dataToExport.map((item, index) => [
+        index + 1,
+        formatIndonesianDate(item.date_time),
+        item.product_name,
+        item.jenis_product,
+        item.qty + " pcs",
+        item.layout__dalam_m_ + " m",
+        item.orderan_from
+      ]);
+
+      // Cetak Tabel menggunakan autotable
+      doc.autoTable({
+        startY: 38,
+        head: [['No', 'Tanggal & Jam', 'Product Name', 'Jenis Product', 'Qty', 'Layout', 'Orderan From']],
+        body: tableRows,
+        theme: 'grid',
+        headStyles: { fillColor: [79, 70, 229] }, // Warna indigo
+        styles: { fontSize: 8 }
+      });
+
+      // Simpan file PDF
+      doc.save(`Laporan_DTF_${monthText.replace(/\s+/g, '_')}.pdf`);
+    }
+
+    // Jalankan pertama kali saat halaman dimuat
     fetchData();
   </script>
 </body>
